@@ -30,7 +30,7 @@ policy.
 | Class  | Anchor                    | Meaning                                                                                                                                                                                                                                 |
 | ------ | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **1**  | Published claim           | The expected hash is published by a party we already trust: a package registry (PyPI, MetaCPAN), a release `.sha256` sidecar, or Arch's packaging repo. Registries guarantee artifact immutability, so a later mismatch is unambiguous. |
-| **1b** | Content-addressed         | The source is a git repository pinned by commit (`git+…#commit=`); git's object model verifies the tree, so the checksum array is legitimately `SKIP`.                                                                                  |
+| **1b** | Content-addressed         | The source is a git repository pinned by full commit hash (`git+…#commit=`). Its checksum is the sha512 of that commit's `git archive`, which makepkg (pacman 6.1+) verifies like any other, so no class skips a checksum.              |
 | **2**  | Trust-on-first-use (TOFU) | No published claim exists. The watcher hashes the artifact once, at bump time, and the pin is frozen thereafter. Last resort — every class-2 entry should have a path out.                                                              |
 
 ## Package inventory
@@ -56,14 +56,17 @@ human re-pins deliberately.
 - **Pinning** — `scripts/lib/common.sh`: `check_github_release_sidecar`
   (release sidecars) drives every `-bin` package; `check_pypi` /
   `check_cpan` (registry digests) and `check_github_release_pinned`
-  (commit pins) are kept as twins with m-wells/pkgbuilds' copy. All pin
-  paths verify their rewrite landed; a substitution that matches nothing
-  fails.
+  (commit pins, each with its `git archive` checksum from
+  `git_source_checksum`, which computes it as makepkg does) are kept as
+  twins with m-wells/pkgbuilds' copy. All pin paths verify their rewrite
+  landed; a substitution that matches nothing fails.
 - **Verification** — `scripts/lint.sh` runs `makepkg --verifysource` for
   every package on every build; any mismatch fails the run.
-- **Hygiene** — `.pre-commit-config.yaml`: `forbid-checksum-skip` rejects
-  `SKIP` sums except for the explicitly excluded commit-pinned packages;
-  shellcheck/shfmt/bash -n cover the PKGBUILDs and scripts.
+- **Hygiene** — `scripts/lint.sh` fails the build on any `SKIP` checksum or
+  plain `http://` source, read from makepkg's own parse of each PKGBUILD.
+  The `forbid-checksum-skip` and `enforce-https-sources` hooks in
+  `.pre-commit-config.yaml` catch the same before a commit, where installed,
+  and shellcheck/shfmt/bash -n cover the PKGBUILDs and scripts.
 - **AUR reconciliation** — `.github/workflows/reconcile.yml` compares what
   aur.archlinux.org serves against local state on a schedule and re-drives
   the (idempotent) publish on drift, so a transient AUR outage can't leave
@@ -85,8 +88,9 @@ Pick the strongest anchor available, in this order:
    upstream publishes nothing: copy their claim — m-wells/pkgbuilds'
    nvidia watcher is the reference implementation.
 4. **Commit pin** for tag-only upstreams with no stable artifacts: use
-   `check_github_release_pinned`, set `_commit=` + `SKIP` in the PKGBUILD,
-   and add the PKGBUILD to `forbid-checksum-skip`'s exclude list.
+   `check_github_release_pinned` and set `_commit=` in the PKGBUILD, with
+   the commit's `git archive` checksum (`make checksums` computes the first
+   one; the watcher pins each later one with the commit).
 5. **TOFU** only when none of the above exists — document why in the
    PKGBUILD, and add the package to the inventory above with its path out.
 

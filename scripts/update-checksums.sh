@@ -8,6 +8,10 @@ PKGBUILD_PATH="$1"
 PKGBUILD_DIR="$(dirname "$PKGBUILD_PATH")"
 PKGBUILD_FILE="$(basename "$PKGBUILD_PATH")"
 
+# git_source_checksum
+# shellcheck source=lib/common.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
+
 # Ensure we are in the correct directory for local file sources
 cd "$PKGBUILD_DIR"
 
@@ -40,10 +44,13 @@ for src in "${source[@]}"; do
     # Expand variables in URL
     url=$(eval echo "$url")
 
-    # git sources are content-addressed by their #commit= fragment — there is
-    # no tarball to hash, and makepkg requires SKIP for them.
+    # A git source is checksummed as makepkg checks it: the git archive of
+    # its #commit= or #tag= ref. One with neither fragment fails here.
     if [[ "$url" == git+* ]]; then
-        sums+=("'SKIP'")
+        if ! sha=$(git_source_checksum "$url" "$algo"); then
+            exit 1
+        fi
+        sums+=("'$sha'")
         continue
     fi
 

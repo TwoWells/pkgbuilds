@@ -50,8 +50,10 @@ perform_update() {
 
     # Update checksums. A caller holding an authoritative published claim
     # bypasses hash-the-download entirely (see PROVENANCE.md):
-    #   UPDATE_PIN_COMMIT — rewrite the _commit= line for a git source
-    #                       (content-addressed; the checksum array stays SKIP)
+    #   UPDATE_PIN_COMMIT — rewrite the _commit= line for a git source, then
+    #                       pin the checksum of that commit's git archive
+    #                       (git_source_checksum); the git source must be
+    #                       the first entry of source=
     #   UPDATE_PIN_SUMS   — inner checksum-array text to pin verbatim,
     #                       e.g. "'<hash>'" (copied from e.g. Arch's .SRCINFO)
     #   UPDATE_PIN_ALGO   — optional algorithm of the pinned values; converts
@@ -60,6 +62,22 @@ perform_update() {
         sed -i "s/^_commit=.*/_commit=$UPDATE_PIN_COMMIT/" "$pkgbuild"
         if ! grep -q "^_commit=$UPDATE_PIN_COMMIT" "$pkgbuild"; then
             echo "::error::Commit pin failed for $pkg_name. Reverting changes..."
+            git checkout "$pkgbuild"
+            return 1
+        fi
+        # makepkg checks the new commit's git archive against the checksum
+        # array, so the array must move with the commit. Hashing here is not
+        # trust on first use: the commit, a full hash resolved from the
+        # release tag, names those bytes. Trailing entries are kept, as for
+        # UPDATE_PIN_SUMS.
+        local git_src git_sum git_algo=sha256
+        grep -q "^sha512sums=" "$pkgbuild" && git_algo=sha512
+        # shellcheck disable=SC2154 # source= is the PKGBUILD's
+        git_src=$(cd "$(dirname "$pkgbuild")" && source ./PKGBUILD > /dev/null && printf '%s' "${source[0]}")
+        if [[ "${git_src#*::}" != git+* ]] ||
+            ! git_sum=$(git_source_checksum "$git_src" "$git_algo") ||
+            ! set_checksum_array "$pkgbuild" "$(pin_first_checksum "$pkgbuild" "$git_sum")"; then
+            echo "::error::Checksum pin for ${pkg_name}'s git source failed. Reverting changes..."
             git checkout "$pkgbuild"
             return 1
         fi
@@ -106,6 +124,62 @@ set_checksum_array() {
     NEWSUMS="${algo}sums=($values)" HAVE="$have" \
         perl -i -0777 -pe 's/$ENV{HAVE}sums=\(.*?\)/$ENV{NEWSUMS}/s' "$pkgbuild"
     grep -qF "${algo}sums=($values)" "$pkgbuild"
+}
+
+# Print the checksum makepkg verifies for a git source: the digest of
+# `git archive --format tar` of the source's #commit= or #tag= ref, computed
+# the way makepkg's calc_checksum_git (pacman 6.1+) computes it. That means a
+# mirror clone, no user or system git config, and export-subst and
+# export-ignore turned off. $1 is the source entry, $2 the algorithm (sha256
+# or sha512). A git source pinned by neither has nothing fixed to hash, so it
+# fails. Needs only git, so it runs on the watcher's Ubuntu runner too.
+git_source_checksum() {
+    local src="$1" algo="$2"
+
+    local url="${src#*::}"
+    local fragment="${url#*#}"
+    [ "$fragment" = "$url" ] && fragment=""
+    fragment="${fragment%\?*}"
+    case "${fragment%%=*}" in
+    commit | tag) ;;
+    *)
+        echo "Error: $src is pinned by neither #commit= nor #tag=, so there is nothing fixed to checksum" >&2
+        return 1
+        ;;
+    esac
+    local ref="${fragment##*=}"
+    url="${url#git+}"
+    url="${url%%#*}"
+    url="${url%%\?*}"
+
+    local len
+    case "$algo" in
+    sha256) len=64 ;;
+    sha512) len=128 ;;
+    *)
+        echo "Error: unsupported checksum algorithm '$algo'" >&2
+        return 1
+        ;;
+    esac
+
+    local tmp sum
+    tmp=$(mktemp -d) || return 1
+    sum=$(
+        set -o pipefail
+        export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+        git clone --quiet --mirror "$url" "$tmp/repo" >&2 &&
+            mkdir -p "$tmp/repo/info" &&
+            echo "* -export-subst -export-ignore" > "$tmp/repo/info/attributes" &&
+            git -c core.abbrev=no -C "$tmp/repo" archive --format tar "$ref" | "${algo}sum"
+    )
+    local status=$?
+    rm -rf "$tmp"
+    sum="${sum%% *}"
+    if [ $status -ne 0 ] || ! [[ "$sum" =~ ^[0-9a-f]{$len}$ ]]; then
+        echo "Error: could not checksum $ref of $url" >&2
+        return 1
+    fi
+    printf '%s' "$sum"
 }
 
 # Compose an UPDATE_PIN_SUMS value: replace the first checksum entry with $2
@@ -240,7 +314,7 @@ check_github_release_sidecar() {
 # Like check_github_release, but for upstreams whose releases carry no stable
 # artifact or published digest (GitHub tag tarballs are not byte-stable):
 # resolves the release tag to a commit and pins the PKGBUILD's _commit= line,
-# so git's content addressing verifies the source and sums stay SKIP.
+# then the checksum of that commit's git archive (see perform_update).
 check_github_release_pinned() {
     local pkg_name="$1"
     local repo="$2"

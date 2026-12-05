@@ -44,9 +44,10 @@ Common flags:
 ### Updating Checksums
 
 If you change source URLs or manually bump versions, re-pin the checksums.
-`SKIP` is rejected by the `forbid-checksum-skip` pre-commit hook (except for
-commit-pinned `git+…#commit=` sources, which are content-addressed and
-individually excluded there), so checksums must be real:
+`SKIP` is rejected, by CI (`scripts/lint.sh`) and by the
+`forbid-checksum-skip` pre-commit hook, so checksums must be real. That
+includes `git+…#commit=` sources: makepkg checksums the `git archive` of the
+pinned commit.
 
 ```bash
 make checksums PKG=<name>   # or: cd pkgs/<name> && updpkgsums
