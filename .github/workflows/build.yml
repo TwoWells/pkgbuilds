@@ -12,7 +12,7 @@ on:
         type: boolean
         default: false
       fix_signatures:
-        description: 'Fix database signatures without rebuilding'
+        description: 'Re-sign the database and every published package'
         type: boolean
         default: false
 
@@ -63,7 +63,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           FORCE_REBUILD: ${{ inputs.force_rebuild }}
           FIX_SIGNATURES: ${{ inputs.fix_signatures }}
-          COMMIT_MESSAGE: ${{ github.event.head_commit.message || github.event.workflow_run.head_commit.message }}
         run: ./scripts/ci/prepare.sh
 
       - name: Upload Repository DB
@@ -223,5 +222,4 @@ jobs:
       - name: Publish Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REMOVED_JSON: ${{ needs.prepare.outputs.removed }}
         run: ./scripts/ci/release.sh

@@ -24,6 +24,12 @@ policy.
    exists, the hash of a single bump-time download is pinned
    (trust-on-first-use) and then frozen; the pin's provenance is visible in
    the bump commit, and any later disagreement hard-fails.
+4. **No AUR reads in CI.** Every dependency a build here needs comes from
+   the official repos or this repo itself. CI installs no AUR helper, so an
+   AUR-only dependency fails the build instead of slipping in: vendor it
+   into `pkgs/` first. Publishing _to_ the AUR is separate; nothing read
+   from the AUR goes into a build, or into a job that holds the signing key
+   or the AUR SSH key.
 
 ## Trust classes
 
@@ -62,6 +68,19 @@ human re-pins deliberately.
   landed; a substitution that matches nothing fails.
 - **Verification** — `scripts/lint.sh` runs `makepkg --verifysource` for
   every package on every build; any mismatch fails the run.
+- **Isolation** — `scripts/ci/build.sh` resolves dependencies with
+  `makepkg -s` (pacman only), and `scripts/ci/setup.sh` installs no AUR
+  helper: what a build may pull in is the official repos, this repo's
+  published packages and the run's local repo. Published packages install
+  only with a good signature from the repo key, which CI takes from
+  `keys/twowells.asc` in the checkout (`SigLevel = Required`).
+- **Signing** — `scripts/ci/publish.sh` signs every package it publishes,
+  and the database, with the repo key. `scripts/ci/release.sh` refuses to
+  publish if any signature is missing or does not verify, and ships exactly
+  this repo's database and the packages it lists. Clients (README) and CI
+  (above) install them only with a good signature. The `fix_signatures`
+  workflow input signs the database and every package again, as a key
+  rotation needs.
 - **Hygiene** — `scripts/lint.sh` fails the build on any `SKIP` checksum or
   plain `http://` source, read from makepkg's own parse of each PKGBUILD.
   The `forbid-checksum-skip` and `enforce-https-sources` hooks in

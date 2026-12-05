@@ -20,6 +20,14 @@ fi
 echo "==> Updating keyring..."
 pacman-key --init
 pacman-key --populate archlinux
+
+# The key that signs [twowells], packages and database alike. Trusting it
+# lets pacman check what this repo published before a build installs it as a
+# dependency (SigLevel = Required, below). It comes from this checkout, not a
+# keyserver; lsign-key names the full fingerprint, so a keys/ file holding any
+# other key fails here.
+pacman-key --add "${REPO_ROOT}/keys/twowells.asc"
+pacman-key --lsign-key 80C3DD9FF6294102C0A5FB5CED9FEE0BB96D6A5E
 pacman -Sy --noconfirm archlinux-keyring
 
 pacman -Syu --noconfirm
@@ -32,14 +40,22 @@ if ! id -u builder > /dev/null 2>&1; then
     echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
 fi
 
-# 2.5 Install AUR helper (yay-bin)
-echo "==> Installing yay-bin..."
-su builder -c "
-    cd /tmp
-    git clone https://aur.archlinux.org/yay-bin.git
-    cd yay-bin
-    makepkg -si --noconfirm
-"
+# 2.5 makepkg settings for CI, as a drop-in makepkg reads after makepkg.conf.
+# PACKAGER: stamped into every package's metadata (pacman -Qi "Packager");
+# unset, it reads "Unknown Packager". Matches the UID of the key that signs
+# the repo.
+# !debug: no -debug split packages. Nothing installs them, and debug costs a
+# -g compile and link plus an extra package for every compiled build.
+# makepkg reads OPTIONS from the end, so this entry wins over makepkg.conf's.
+mkdir -p /etc/makepkg.conf.d
+cat > /etc/makepkg.conf.d/ci.conf << 'EOF'
+PACKAGER="Mark Wells <contact@markwells.dev>"
+OPTIONS+=(!debug)
+EOF
+
+# No AUR helper, by design: CI never reads from the AUR (PROVENANCE.md).
+# build.sh resolves dependencies with pacman alone, from the official repos,
+# this repo's published packages and the local repo built earlier in the run.
 
 # 3. Fix permissions for the workspace
 # GitHub Actions checkouts are owned by root in containers
@@ -49,7 +65,8 @@ if [ -n "$GITHUB_OUTPUT" ]; then
     chmod 666 "$GITHUB_OUTPUT"
 fi
 
-# Mark workspace as safe for git (needed for prepare.sh to read commit messages)
+# Mark workspace as safe for git: the checkout is owned by builder (above), and
+# release.sh, run as root, tags and pushes each release from it.
 git config --global --add safe.directory "$(pwd)"
 
 # 4. Create local repository for inter-package dependencies
@@ -84,7 +101,7 @@ if [ -n "$ACTIVE_REPO_NAME" ]; then
     cat >> /etc/pacman.conf << EOF
 
 [${ACTIVE_REPO_NAME}]
-SigLevel = Never
+SigLevel = Required
 Server = https://github.com/${GITHUB_ORG}/${GITHUB_REPO}/releases/latest/download
 EOF
 fi
@@ -97,7 +114,11 @@ ln -sf local-repo.db.tar.gz /var/local-repo/local-repo.db
 ln -sf local-repo.files.tar.gz /var/local-repo/local-repo.files
 chown -R builder:builder /var/local-repo
 
-# Sync package databases
-pacman -Sy || echo "Warning: Failed to synchronize some databases. Proceeding anyway."
+# Sync package databases. Strict: this sync checks [twowells]'s database
+# signature, and a failure there must stop the run, not warn.
+if ! pacman -Sy; then
+    echo "::error::Failed to synchronize package databases (a bad [${ACTIVE_REPO_NAME:-${REPO_NAME}}] signature fails here)."
+    exit 1
+fi
 
 echo "==> Setup complete."

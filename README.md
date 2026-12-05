@@ -17,13 +17,14 @@ themis) — automated builds, version tracking, AUR publishing, and the
 ## Usage
 
 ```bash
-# Import the maintainer's signing key
-sudo pacman-key --keyserver keys.openpgp.org --recv-keys ED9FEE0BB96D6A5E
-sudo pacman-key --lsign-key ED9FEE0BB96D6A5E
+# Import the maintainer's signing key (the copy CI trusts too), then trust it
+# by full fingerprint
+curl -fsSL https://raw.githubusercontent.com/TwoWells/pkgbuilds/main/keys/twowells.asc | sudo pacman-key --add -
+sudo pacman-key --lsign-key 80C3DD9FF6294102C0A5FB5CED9FEE0BB96D6A5E
 
 # Add to /etc/pacman.conf (before [core] for priority over official packages)
 [twowells]
-SigLevel = Required DatabaseOptional
+SigLevel = Required
 Server = https://github.com/TwoWells/pkgbuilds/releases/latest/download
 
 # Sync and install
@@ -42,10 +43,10 @@ source and version.
 Each package opts into one or both distribution channels via empty marker
 files in its directory:
 
-| Marker   | Behavior                                                      |
-| -------- | ------------------------------------------------------------- |
-| `.local` | Build, sign, and publish to the `[markwells-dev]` pacman repo |
-| `.aur`   | Push `PKGBUILD` + generated `.SRCINFO` to the AUR             |
+| Marker   | Behavior                                                 |
+| -------- | -------------------------------------------------------- |
+| `.local` | Build, sign, and publish to the `[twowells]` pacman repo |
+| `.aur`   | Push `PKGBUILD` + generated `.SRCINFO` to the AUR        |
 
 A package may carry both markers — e.g. a `-bin` package served from the
 pacman repo and mirrored to the AUR. Source packages usually carry `.aur`

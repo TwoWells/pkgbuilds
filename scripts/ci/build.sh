@@ -20,27 +20,15 @@ echo "==> Building package: $PKG"
 
 # 1. Build
 # Run makepkg as the builder user
-# -s: Install deps, --noconfirm: No prompts
-
-# Step 1: Install dependencies (Repo + AUR) using yay
-echo "==> Resolving dependencies with yay..."
-# Extract dependencies from PKGBUILD using makepkg --printsrcinfo
-DEPS=$(su builder -c "cd $PKG && makepkg --printsrcinfo" | awk '/^\s+(make|check)?depends\s+=\s+/{ print $3 }' | tr '\n' ' ')
-
-if [ -z "$DEPS" ]; then
-    echo "::warning::No dependencies found or failed to parse."
-else
-    echo "==> Installing: $DEPS"
-    if ! su builder -c "yay -S --noconfirm --asdeps --needed $DEPS"; then
-        echo "::error::Failed to install dependencies for $PKG"
-        exit 1
-    fi
-fi
-
-# Step 2: Build the package (deps are now installed)
-echo "==> compiling with makepkg..."
-if ! su builder -c "cd $PKG && makepkg --noconfirm"; then
-    echo "::error::Failed to build $PKG"
+# -s: install depends/makedepends/checkdepends with pacman (via sudo), --noconfirm: no prompts
+#
+# Dependencies come from pacman alone: the official repos, this repo's
+# published packages, and the local repo built earlier in this run. There is
+# no AUR helper (PROVENANCE.md: no AUR reads in CI), so an AUR-only dependency
+# fails here — vendor it into pkgs/ instead.
+echo "==> Building with makepkg (dependencies via pacman)..."
+if ! su builder -c "cd $PKG && makepkg -s --noconfirm"; then
+    echo "::error::Failed to build $PKG. If a dependency could not be resolved, it is AUR-only: vendor it into pkgs/ (see PROVENANCE.md)."
     exit 1
 fi
 

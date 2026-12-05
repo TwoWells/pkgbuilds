@@ -7,10 +7,11 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # TwoWells product channel. Renamed from markwells-dev in the 2026-08 split,
 # when the personal packages (and the markwells-dev name with them) moved to
 # m-wells/pkgbuilds; adoption was judged low enough for the rename to break
-# no one. OLD_REPO_NAME drives prepare.sh's one-time in-place migration of
-# the existing database.
+# no one. OLD_REPO_NAME drove prepare.sh's one-time in-place migration of the
+# existing database. It ran in 2026-08, and release.sh now ships only
+# twowells.* database files, so it is empty: there is nothing left to migrate.
 REPO_NAME="twowells"
-OLD_REPO_NAME="markwells-dev"
+OLD_REPO_NAME=""
 GITHUB_ORG="TwoWells"
 GITHUB_REPO="pkgbuilds"
 

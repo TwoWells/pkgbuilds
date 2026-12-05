@@ -27,9 +27,14 @@ fi
 
 mkdir -p repo
 
-# 1. Gather Artifacts
+# 1. Gather Artifacts, remembering which files this run built (step 3 adds
+# them to the database last).
+NEW_PKGS=()
 if [ -d "repo-artifacts" ]; then
-    find repo-artifacts -name "*.pkg.tar.zst" -exec mv {} repo/ \; 2> /dev/null || true
+    while IFS= read -r -d '' f; do
+        mv "$f" repo/
+        NEW_PKGS+=("$(basename "$f")")
+    done < <(find repo-artifacts -name "*.pkg.tar.zst" -print0)
 fi
 
 # 2. Handle Removals
@@ -43,9 +48,8 @@ if [ -n "$REMOVED_JSON" ] && [ "$REMOVED_JSON" != "[]" ]; then
         echo "Warning: Database not found, cannot remove packages."
     fi
 
-    # Also drop the removed packages' files: migration and manual-publish
-    # runs bulk-download every historical *.pkg.tar.zst into repo/, and the
-    # blanket repo-add below would resurrect the entries just removed.
+    # Also drop the removed packages' files: migration and fix_signatures
+    # runs download every package on the release into repo/.
     for name in $REMOVED_LIST; do
         rm -f repo/"${name}"-[0-9]*.pkg.tar.zst repo/"${name}"-[0-9]*.pkg.tar.zst.sig
     done
@@ -71,13 +75,39 @@ done
 if [ -f "${REPO_NAME}.db.tar.gz" ] || ls *.pkg.tar.zst 1> /dev/null 2>&1; then
     echo "Updating database..."
 
-    PKGS_TO_ADD=""
-    if ls *.pkg.tar.zst 1> /dev/null 2>&1; then
-        PKGS_TO_ADD="*.pkg.tar.zst"
+    # What goes in, in order. repo-add replaces an entry with whatever file
+    # it takes last, older or not, so order decides the version. First the
+    # files already published that the database lists (a fix_signatures
+    # run downloads every package on the release); files it does not list are
+    # superseded versions and stay out. Then this run's builds, last, so
+    # they win: a new build is what its PKGBUILD says now. Adding everything
+    # in glob order once put keeper-commander 1:18.1.9-1 over 1:18.1.12-2 in
+    # m-wells/pkgbuilds (1.18.1.9 sorts after 1.18.1.12); catenary-bin
+    # 2.1.10 would lose to 2.1.2 the same way.
+    declare -A LISTED IS_NEW
+    if [ -f "${REPO_NAME}.db.tar.gz" ]; then
+        while read -r listed; do
+            [ -n "$listed" ] && LISTED[$listed]=1
+        done < <(tar -xOf "${REPO_NAME}.db.tar.gz" --wildcards '*/desc' 2> /dev/null | sed -n '/^%FILENAME%$/{n;p}')
     fi
+    for pkg in "${NEW_PKGS[@]}"; do
+        IS_NEW[$pkg]=1
+    done
+    PKGS_TO_ADD=()
+    for pkg in *.pkg.tar.zst; do
+        [ -f "$pkg" ] || continue
+        if [ -z "${IS_NEW[$pkg]:-}" ] && [ -n "${LISTED[$pkg]:-}" ]; then
+            PKGS_TO_ADD+=("$pkg")
+        fi
+    done
+    for pkg in "${NEW_PKGS[@]}"; do
+        if [ -f "$pkg" ]; then
+            PKGS_TO_ADD+=("$pkg")
+        fi
+    done
 
     # Run repo-add without --sign first to ensure it's built
-    repo-add "${REPO_NAME}.db.tar.gz" $PKGS_TO_ADD
+    repo-add "${REPO_NAME}.db.tar.gz" "${PKGS_TO_ADD[@]}"
 
     # Manually sign the database files because repo-add --sign often fails in CI
     for db_file in "${REPO_NAME}.db.tar.gz" "${REPO_NAME}.files.tar.gz"; do
