@@ -184,7 +184,6 @@ a commit message.
 | --------------------- | -------------------------------------------------- |
 | `GPG_PRIVATE_KEY`     | The repo signing key (packages and database)       |
 | `GPG_PASSPHRASE`      | Unlocks the signing key                            |
-| `GPG_KEY_ID`          | Passed to `publish.sh`, which does not read it     |
 | `AUR_SSH_PRIVATE_KEY` | Pushes to the AUR git repos                        |
 | `AUR_USERNAME`        | AUR commit author                                  |
 | `AUR_EMAIL`           | AUR commit email                                   |
@@ -195,6 +194,11 @@ a commit message.
 - `archlinux:base-devel` has no `git`. Every job installs it before
   `actions/checkout`, which otherwise downloads a tarball with no `.git`.
 - It has no `openssh` either: `setup.sh` installs it, and `aur-publish.sh`
-  points `GIT_SSH_COMMAND` at the AUR key.
+  points `GIT_SSH_COMMAND` at the AUR key and at the AUR host keys pinned in
+  `keys/aur_known_hosts`. If Arch rotates a host key, every AUR clone fails
+  with "Host key verification failed": check the new fingerprints against
+  the [AUR home page](https://aur.archlinux.org), then update that file
+  (`ssh-keyscan aur.archlinux.org` prints the lines, `ssh-keygen -lf`
+  their fingerprints).
 - A package with an epoch has a colon in its filename, which Actions
   artifacts reject; `build.sh` renames it (`:` becomes `.`).

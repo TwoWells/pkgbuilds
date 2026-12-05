@@ -2,7 +2,8 @@
 set -e
 
 # aur-publish.sh: Pushes packages with .aur marker to AUR
-# Requires: AUR_SSH_PRIVATE_KEY environment variable
+# Requires: AUR_SSH_PRIVATE_KEY environment variable, and the AUR host keys
+# pinned in keys/aur_known_hosts
 #
 # Failure classes (see PROVENANCE.md):
 #   retryable — AUR unreachable or in a maintenance window. Still exits red
@@ -20,12 +21,25 @@ chmod 700 ~/.ssh
 echo "$AUR_SSH_PRIVATE_KEY" > ~/.ssh/aur
 chmod 600 ~/.ssh/aur
 
-# Add AUR host key to known_hosts
-ssh-keyscan -t ed25519 aur.archlinux.org >> ~/.ssh/known_hosts 2> /dev/null
-chmod 644 ~/.ssh/known_hosts
+# The AUR's host keys come from keys/aur_known_hosts in this checkout, never
+# from the network: ssh refuses any other key, so nothing between CI and the
+# AUR can pose as it and take the pushes. If Arch rotates a key, every clone
+# fails with "Host key verification failed" (rejected, not retryable):
+# compare the new fingerprints with the AUR home page, then update the file.
+# The copy under ~/.ssh keeps the checkout path out of UserKnownHostsFile,
+# which ssh splits on whitespace (it takes a list of files). Its path is
+# expanded here, not left as ~ for ssh: ssh expands ~ from the passwd entry,
+# and in a container job that is /root while HOME is /github/home.
+# UpdateHostKeys=no keeps ssh from adding to the copy.
+KNOWN_HOSTS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/keys/aur_known_hosts"
+if ! grep -q '^aur\.archlinux\.org ' "$KNOWN_HOSTS" 2> /dev/null; then
+    echo "::error::No pinned AUR host keys in $KNOWN_HOSTS"
+    exit 1
+fi
+install -m 644 "$KNOWN_HOSTS" "$HOME/.ssh/aur_known_hosts"
 
 # Use GIT_SSH_COMMAND to force SSH options
-export GIT_SSH_COMMAND="ssh -i ~/.ssh/aur -o UserKnownHostsFile=~/.ssh/known_hosts -o StrictHostKeyChecking=no"
+export GIT_SSH_COMMAND="ssh -i ~/.ssh/aur -o IdentitiesOnly=yes -o UserKnownHostsFile=$HOME/.ssh/aur_known_hosts -o StrictHostKeyChecking=yes -o UpdateHostKeys=no"
 
 # Configure git
 git config --global user.name "${AUR_USERNAME}"

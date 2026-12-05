@@ -86,6 +86,10 @@ human re-pins deliberately.
   The `forbid-checksum-skip` and `enforce-https-sources` hooks in
   `.pre-commit-config.yaml` catch the same before a commit, where installed,
   and shellcheck/shfmt/bash -n cover the PKGBUILDs and scripts.
+- **AUR host keys** — `scripts/ci/aur-publish.sh` talks to the AUR only
+  over SSH with strict host key checking against `keys/aur_known_hosts`,
+  whose fingerprints match those Arch publishes on aur.archlinux.org.
+  Nothing between CI and the AUR can pose as it and take the pushes.
 - **AUR reconciliation** — `.github/workflows/reconcile.yml` compares what
   aur.archlinux.org serves against local state on a schedule and re-drives
   the (idempotent) publish on drift, so a transient AUR outage can't leave
