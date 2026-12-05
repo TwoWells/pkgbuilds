@@ -2,12 +2,9 @@
 
 This guide provides instructions for building, testing, and adding packages to this repository.
 
-For detailed documentation, see [PROVENANCE.md](PROVENANCE.md) (checksum
-trust policy — read it before touching any pin) and the
-[wiki](https://github.com/TwoWells/pkgbuilds/wiki):
-
-- [CI/CD Pipeline](https://github.com/TwoWells/pkgbuilds/wiki/CI-CD) — build pipeline, atomic releases
-- [Build Patterns](https://github.com/TwoWells/pkgbuilds/wiki/Build-Patterns) — npm, Python, AppImage, and binary packaging
+The checksum trust policy is [PROVENANCE.md](PROVENANCE.md): read it before
+touching any pin. How CI builds, signs and publishes is under [CI](#ci)
+below.
 
 ## Development Environment
 
@@ -93,7 +90,8 @@ pkgs/
 ## Adding a New Package
 
 1. Create directory in `pkgs/` (name must match `pkgname`)
-2. Add `PKGBUILD` following appropriate [build pattern](https://github.com/TwoWells/pkgbuilds/wiki/Build-Patterns)
+2. Add `PKGBUILD` (for a TwoWells project, start from the templates under
+   [TwoWells upstreams](#twowells-upstreams))
 3. Add target marker (`.local`, `.aur`, or both)
 4. Add `check.sh` smoke test (for `.local` packages)
 5. Add version check script in `scripts/packages/[pkgname].sh`
@@ -133,3 +131,70 @@ Common version sources:
 - **npm**: `npm view @scope/package version`
 - **PyPI**: `curl -s https://pypi.org/pypi/package/json | jq -r .info.version`
 - **GitHub**: `curl -s https://api.github.com/repos/org/repo/releases/latest | jq -r .tag_name`
+
+## CI
+
+`build.yml` runs on every push to `main`, on pull requests from this repo,
+and on dispatch. The watcher dispatches it after each bump, because a push
+made with the workflow token triggers no workflows.
+
+- **prepare** sets up an Arch container and runs `scripts/lint.sh`: syntax,
+  no `SKIP` checksum or plain `http://` source, and `makepkg --verifysource`
+  for every package. It then picks the `.local` packages whose version
+  differs from the published database.
+- **build** builds them in dependency order with `makepkg -s`. Dependencies
+  come from pacman alone: the official repos, this repo's published packages
+  and the run's local repo. There is no AUR helper (PROVENANCE.md).
+- **publish** (`main` only) signs every new package and the database, then
+  cuts a release (below).
+- **aur-publish** (`main` only, independent of the build) pushes each
+  `.aur` package's `PKGBUILD` and generated `.SRCINFO`; an unchanged package
+  is a no-op. A failure opens or updates an issue (`aur-publish-alert`), and
+  `reconcile.yml` re-drives the publish four times a day if the AUR has
+  drifted.
+
+### Releases
+
+pacman reads `releases/latest/download`, so each publish is a new release,
+cut atomically by `scripts/ci/release.sh`:
+
+1. Download the current release's assets and overlay this run's packages,
+   database and signatures.
+2. Keep exactly this repo's database files and the packages the database
+   lists. Superseded versions, and anything else, are dropped.
+3. Verify every database and package against its signature, and abort on
+   any that is missing or bad.
+4. Upload everything to a draft release on a timestamped tag, then publish
+   it as latest. The previous release stays live until then.
+5. Keep the last 3 releases, the new one included, for rollback.
+
+### Manual runs
+
+```bash
+gh workflow run build.yml -f force_rebuild=true    # rebuild and republish every .local package
+gh workflow run build.yml -f fix_signatures=true   # re-sign the database and every package (e.g. after a key rotation)
+```
+
+Publishing without a package change is only ever one of these inputs, never
+a commit message.
+
+### Secrets
+
+| Secret                | Purpose                                            |
+| --------------------- | -------------------------------------------------- |
+| `GPG_PRIVATE_KEY`     | The repo signing key (packages and database)       |
+| `GPG_PASSPHRASE`      | Unlocks the signing key                            |
+| `GPG_KEY_ID`          | Passed to `publish.sh`, which does not read it     |
+| `AUR_SSH_PRIVATE_KEY` | Pushes to the AUR git repos                        |
+| `AUR_USERNAME`        | AUR commit author                                  |
+| `AUR_EMAIL`           | AUR commit email                                   |
+| `GITHUB_TOKEN`        | Release uploads, issues and dispatches (automatic) |
+
+### Container gotchas
+
+- `archlinux:base-devel` has no `git`. Every job installs it before
+  `actions/checkout`, which otherwise downloads a tarball with no `.git`.
+- It has no `openssh` either: `setup.sh` installs it, and `aur-publish.sh`
+  points `GIT_SSH_COMMAND` at the AUR key.
+- A package with an epoch has a colon in its filename, which Actions
+  artifacts reject; `build.sh` renames it (`:` becomes `.`).

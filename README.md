@@ -65,7 +65,8 @@ nowhere).
   `.SRCINFO` generated in CI
 - **pacman** syncs directly from the release assets
 
-For CI/CD pipeline details, see the [wiki](https://github.com/TwoWells/pkgbuilds/wiki/CI-CD).
+For CI details (jobs, releases, manual runs, secrets), see
+[CONTRIBUTING.md](CONTRIBUTING.md#ci).
 
 ## Adding a New Package
 

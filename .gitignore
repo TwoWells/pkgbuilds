@@ -44,5 +44,5 @@ npm-cache/
 squashfs-root/
 node_modules/
 
-# Wiki (separate git repo)
+# A local clone of the retired GitHub wiki (separate git repo), if present
 docs/
