@@ -3,8 +3,8 @@
 [![Build packages](https://github.com/TwoWells/pkgbuilds/actions/workflows/build.yml/badge.svg)](https://github.com/TwoWells/pkgbuilds/actions/workflows/build.yml)
 [![Check for Updates](https://github.com/TwoWells/pkgbuilds/actions/workflows/watch.yml/badge.svg)](https://github.com/TwoWells/pkgbuilds/actions/workflows/watch.yml)
 
-Arch Linux distribution channel for TwoWells products (catenary, lattice,
-themis) — automated builds, version tracking, AUR publishing, and the
+Arch Linux distribution channel for TwoWells products (lattice, themis) —
+automated builds, version tracking, AUR publishing, and the
 `[twowells]` pacman repository. Checksum trust policy:
 [PROVENANCE.md](PROVENANCE.md).
 

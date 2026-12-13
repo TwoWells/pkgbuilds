@@ -82,8 +82,8 @@ if [ -f "${REPO_NAME}.db.tar.gz" ] || ls *.pkg.tar.zst 1> /dev/null 2>&1; then
     # superseded versions and stay out. Then this run's builds, last, so
     # they win: a new build is what its PKGBUILD says now. Adding everything
     # in glob order once put keeper-commander 1:18.1.9-1 over 1:18.1.12-2 in
-    # m-wells/pkgbuilds (1.18.1.9 sorts after 1.18.1.12); catenary-bin
-    # 2.1.10 would lose to 2.1.2 the same way.
+    # m-wells/pkgbuilds (1.18.1.9 sorts after 1.18.1.12); themis-bin
+    # 0.1.10 would lose to 0.1.2 the same way.
     declare -A LISTED IS_NEW
     if [ -f "${REPO_NAME}.db.tar.gz" ]; then
         while read -r listed; do

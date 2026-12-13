@@ -59,7 +59,7 @@ on any mismatch. See [PROVENANCE.md](PROVENANCE.md) before re-pinning to
 
 ```text
 pkgs/
-├── catenary-bin/
+├── themis-bin/
 │   ├── PKGBUILD
 │   ├── .local           # ← build + publish to GitHub releases
 │   └── check.sh
